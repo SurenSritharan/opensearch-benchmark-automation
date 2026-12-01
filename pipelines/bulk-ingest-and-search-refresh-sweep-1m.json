@@ -11,7 +11,7 @@
   },
   "parameter_sweeps": [
     { "name": "seed-8",  "params": { "seed_bulk_indexing_clients": 8 } },
-    { "name": "seed-14", "params": { "seed_bulk_indexing_clients": 14 } }
+    { "name": "seed-14", "params": { "seed_bulk_indexing_clients": 14 } } 
   ],
 
   "steps": [
