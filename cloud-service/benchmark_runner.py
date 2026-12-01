@@ -10,7 +10,7 @@ import subprocess
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, Any, Optional, List
@@ -47,6 +47,7 @@ class RunContext:
     password:       str = 'admin'
     client_timeout: int = 600       # HTTP client timeout (s) — runner-only, never sent to OSB
     pipeline_name:  str = ''        # originating pipeline name (e.g. "acl-sweep-1m") — runner-only
+    seed_params:    Dict[str, Any] = field(default_factory=dict)  # pre-filter corpus_size/num_vectors for GCS cache seeding
 
 
 def _kill_proc_group(proc: subprocess.Popen) -> None:
@@ -285,6 +286,14 @@ class BenchmarkRunner:
             final_params = self.config.resolve_workload_params(dataset, merged, workload_params, scenario=scenario)
             final_params = {k: v for k, v in final_params.items() if k not in _RUNNER_ONLY_KEYS}
 
+            # resolve_workload_params() drops corpus_size/num_vectors when the workload
+            # doesn't reference them, but GCS cache seeding still needs the requested size.
+            requested = {**merged, **(workload_params or {})}
+            seed_params = {
+                k: requested[k] for k in ('corpus_size', 'num_vectors')
+                if requested.get(k) is not None and '{{' not in str(requested[k])
+            }
+
             if '/' in job_id:
                 base = self.results_dir / job_id
                 results_dir = base / sweep_dir_name if has_sweeps else base
@@ -304,6 +313,7 @@ class BenchmarkRunner:
                 password       = password,
                 client_timeout = client_timeout,
                 pipeline_name  = pipeline_name,
+                seed_params    = seed_params,
             ))
 
         return sweeps
@@ -1133,7 +1143,7 @@ class BenchmarkRunner:
                              dataset=dataset, engine=engine, scenario=scenario,
                              sweep=idx, resolved_param_keys=sorted(ctx.params))
 
-                if not self.config.seed_gcs_cache_files(dataset, ctx.params):
+                if not self.config.seed_gcs_cache_files(dataset, ctx.seed_params or ctx.params):
                     trace_event(ctx.results_dir, "sweep_failed", phase="seed_dataset_cache",
                                  error="Failed to seed required GCS cache files")
                     trace_event(run_root, "run_finished", status="failed",

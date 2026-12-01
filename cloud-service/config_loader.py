@@ -621,11 +621,19 @@ class ConfigLoader:
         if not corpus_size:
             corpus_size = dataset_config.get('corpus_size')
 
+        # Compare sizes numerically so "1000" and "1k" (what get_corpus_size
+        # returns for 1000) are treated as the same corpus.
+        requested_count = get_num_vectors(corpus_size) if corpus_size else None
+
         datasets_root = Path(os.environ.get('DATASETS_ROOT', '/datasets'))
         gcs_tool = shutil.which('gcloud') or shutil.which('gsutil')
+        matched = False
         for entry in cache_files:
-            if entry.get('corpus_size') and str(entry['corpus_size']) != str(corpus_size):
+            if entry.get('corpus_size') and (
+                requested_count is None or get_num_vectors(entry['corpus_size']) != requested_count
+            ):
                 continue
+            matched = True
 
             gcs_path = entry.get('gcs_path')
             target_path = entry.get('target_path')
@@ -665,6 +673,11 @@ class ConfigLoader:
                 logger.error(f"GCS cache target is missing or empty: {target}")
                 return False
 
+        if not matched:
+            logger.warning(
+                f"No gcs_cache_files entry of dataset '{dataset_name}' matched corpus_size "
+                f"'{corpus_size}'; nothing was seeded"
+            )
         return True
     
     def get_test_procedures(self, dataset_name: str) -> List[Dict[str, Any]]:

@@ -42,7 +42,7 @@ except ImportError:
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "cloud-service"))
 
-from config_loader import ConfigLoader
+from config_loader import ConfigLoader, get_num_vectors
 
 logging.basicConfig(
     level=logging.INFO,
@@ -376,8 +376,13 @@ def _seed_gcs_cache_files(loader: ConfigLoader, pipeline_data: Dict,
     steps = pipeline_data.get("steps", [])
     pipeline_params = pipeline_data.get("params", {})
 
-    # Scenarios that actually consume the underlying HDF5 corpus file (documents, test queries, and ground truth)
-    CORPUS_REQUIRING_SCENARIOS = {"bulk-ingest-data", "bulk-ingest-and-search", "vector-search"}
+    # Scenarios that actually consume the underlying corpus files (documents, test queries, and ground truth).
+    # The openrag_chunker scenarios read documents.json.bz2 and/or queries.json.bz2 from the dataset cache.
+    CORPUS_REQUIRING_SCENARIOS = {
+        "bulk-ingest-data", "bulk-ingest-and-search", "vector-search",
+        "index-and-search", "index-and-search-dls", "search-only", "search-only-dls",
+        "ingest-only", "concurrency-sweep", "ingest-while-searching",
+    }
 
     # Map dataset -> required corpus sizes specifically for corpus-requiring scenarios
     dataset_corpus_sizes: Dict[str, set] = defaultdict(set)
@@ -411,10 +416,12 @@ def _seed_gcs_cache_files(loader: ConfigLoader, pipeline_data: Dict,
     for dataset_name, corpus_sizes in dataset_corpus_sizes.items():
         dataset_cfg = loader.get_dataset_config(dataset_name)
         gcs_cache_files = dataset_cfg.get("gcs_cache_files", [])
+        requested_counts = {get_num_vectors(s) for s in corpus_sizes}
         for entry in gcs_cache_files:
             c_size = entry.get("corpus_size")
-            # Only seed if this specific GCS file's corpus size (e.g. 5m, 8m) was requested
-            if c_size and c_size in corpus_sizes:
+            # Only seed if this specific GCS file's corpus size (e.g. 5m, 8m, 1000) was requested.
+            # Compare numerically so "1000" and "1k" are treated as the same size.
+            if c_size and get_num_vectors(c_size) in requested_counts:
                 files_to_seed.append(entry)
 
     if not files_to_seed:
