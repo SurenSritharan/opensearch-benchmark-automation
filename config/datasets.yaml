@@ -957,7 +957,6 @@ datasets:
 
     common_params:
       corpus_name: "openrag_arxiv_1000"
-      corpus_base_url: "https://storage.googleapis.com/opensearch-benchmark-datasets/openrag-files"
       number_of_shards: 1
       number_of_replicas: 0
 
