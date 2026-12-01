@@ -3,6 +3,6 @@
   "engine": "__ENGINE__",
   "params": { "corpus_size": "1000" },
   "steps": [
-    { "dataset": "openrag_chunker", "scenario": "index-and-search-dls" }
+    { "dataset": "openrag_chunker", "scenario": "index-and-search" }
   ]
 }
