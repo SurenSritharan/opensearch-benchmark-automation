@@ -100,6 +100,11 @@ pipeline {
             defaultValue: '',
             description: 'Optional: name of any pipeline in pipelines/ (overrides the choice above). Must exist as pipelines/<name>.json.'
         )
+        string(
+            name: 'RECOVER_NDCG_JOB_ID',
+            defaultValue: '',
+            description: 'Optional: inspect an existing 500k JVector job on the worker PVC. Skips all benchmark and OpenSearch cluster stages.'
+        )
         choice(
             name: 'ENGINE_TARGET',
             choices: ['all', 'jvector', 'faiss', 'lucene'],
@@ -274,6 +279,23 @@ pipeline {
             }
         }
 
+        stage('Recover 500k NDCG Evidence') {
+            when {
+                expression { params.RECOVER_NDCG_JOB_ID?.trim() }
+            }
+            steps {
+                script {
+                    def jobId = params.RECOVER_NDCG_JOB_ID.trim()
+                    if (isProd() || params.ENGINE_TARGET != 'jvector' ||
+                        !(jobId ==~ /[0-9]{8}-[0-9]{6}-[0-9a-f]{8}/)) {
+                        error('NDCG recovery requires develop, ENGINE_TARGET=jvector, and a valid job ID')
+                    }
+                    sh "cloud-service/scripts/collect-ndcg-evidence.sh '${jobId}' '${RESULTS_DIR}/ndcg-recovery/${jobId}'"
+                    archiveArtifacts artifacts: "${RESULTS_DIR}/ndcg-recovery/${jobId}/diagnostic.json", allowEmptyArchive: false
+                }
+            }
+        }
+
         // ── 2. Copy Certs ──────────────────────────────────────────────────────
         //    The opensearch-shared-certs secret is created by deploy-namespace-cluster.sh
         //    on first deploy and persists in the OS namespace indefinitely.
@@ -288,7 +310,7 @@ pipeline {
         //    failures on already-running clusters (unknown_ca alert).
         stage('Copy Certs') {
             when {
-                expression { getPipeline() != 'openrag-hybrid-v2.1-plugin-check' }
+                expression { !params.RECOVER_NDCG_JOB_ID?.trim() && getPipeline() != 'openrag-hybrid-v2.1-plugin-check' }
             }
             steps {
                 script {
@@ -337,7 +359,7 @@ print(json.dumps(s))
         //    engine that needs them — one at a time on both prod and develop.
         stage('Prepare Workers') {
             when {
-                expression { params.SCALE_CLUSTERS && getPipeline() != 'openrag-hybrid-v2.1-plugin-check' }
+                expression { !params.RECOVER_NDCG_JOB_ID?.trim() && params.SCALE_CLUSTERS && getPipeline() != 'openrag-hybrid-v2.1-plugin-check' }
             }
             steps {
                 script {
@@ -393,7 +415,7 @@ print(json.dumps(s))
         // ── 3. Verify Health ───────────────────────────────────────────────────
         stage('Verify Health') {
             when {
-                expression { getPipeline() != 'openrag-hybrid-v2.1-plugin-check' }
+                expression { !params.RECOVER_NDCG_JOB_ID?.trim() && getPipeline() != 'openrag-hybrid-v2.1-plugin-check' }
             }
             steps {
                 script {
@@ -428,6 +450,9 @@ print(json.dumps(s))
         //    DEVELOP: engines run sequentially (shared dev node)
         //    Results land in <RESULTS_DIR>/<version>/<node_size>/.
         stage('Run Benchmarks') {
+            when {
+                expression { !params.RECOVER_NDCG_JOB_ID?.trim() }
+            }
             steps {
                 script {
                     def apiNs          = getApiNamespace()
@@ -1001,7 +1026,7 @@ print(json.dumps(s))
                                         sh """
                                             mkdir -p ${RESULTS_DIR}/${runKey}
                                             cp benchmark-run-${engine}-${versionLabel}-${runSize}.log ${RESULTS_DIR}/${runKey}/ 2>/dev/null || true
-                                            FUSION_RC=0
+                                            FUSION_RC=125  # skipped until the experiment actually runs
 
                                             if [ -f job_id_${engine}-${versionLabel}-${runSize}.txt ]; then
                                                 JOB_ID=\$(cat job_id_${engine}-${versionLabel}-${runSize}.txt)
@@ -1016,6 +1041,7 @@ print(json.dumps(s))
                                                     && [ "${engine}" = 'jvector' ] \
                                                     && [ "\$(jq -r '.status' ${RESULTS_DIR}/${runKey}/job-status-${engine}.json)" = 'completed' ]; then
                                                     echo 'Collecting judged-query candidates and fusion scores...'
+                                                    FUSION_RC=0
                                                     timeout 1300s kubectl exec -n ${apiNs} opensearch-benchmark-worker-${engine}-0 -c worker -- \
                                                         python3 /workspace/cloud-service/scripts/hybrid_fusion_experiment.py \
                                                         --job-dir /results/\$JOB_ID/${engine} || FUSION_RC=\$?
@@ -1046,6 +1072,18 @@ print(json.dumps(s))
                                             archiveArtifacts artifacts: "${RESULTS_DIR}/${runKey}/test-runs/${engine}/*/test_run.json,${RESULTS_DIR}/${runKey}/test-runs/${engine}/*/ndcg-summary.json,${RESULTS_DIR}/${runKey}/test-runs/${engine}/*/index_snapshot.json,${RESULTS_DIR}/${runKey}/test-runs/${engine}/fusion-experiment/*.json,${RESULTS_DIR}/${runKey}/test-runs/${engine}/fusion-experiment/*.jsonl,${RESULTS_DIR}/${runKey}/job-status-${engine}.json,${RESULTS_DIR}/${runKey}/benchmark-run-${engine}-${versionLabel}-${runSize}.log", allowEmptyArchive: true
                                             if (engine == 'jvector') {
                                                 sh """
+                                                    STATUS=\$(jq -r '.status' ${RESULTS_DIR}/${runKey}/job-status-${engine}.json)
+                                                    if [ "\$STATUS" != completed ]; then
+                                                        echo "Benchmark job status is \$STATUS; fusion was skipped. Inspect job-status-${engine}.json for sweep errors."
+                                                        exit 1
+                                                    fi
+                                                    for MODE in vector-search bm25-search openrag-hybrid-search; do
+                                                        SUMMARY=${RESULTS_DIR}/${runKey}/test-runs/${engine}/cohere-msmarco-v2.1-1024-500k-\$MODE-k10/ndcg-summary.json
+                                                        jq -e '.judged_queries > 0 and .queries_scored == .judged_queries' "\$SUMMARY" >/dev/null || {
+                                                            echo "Incomplete NDCG query coverage for \$MODE"
+                                                            exit 1
+                                                        }
+                                                    done
                                                     test "\$(cat ${RESULTS_DIR}/${runKey}/fusion-experiment.exit)" -eq 0
                                                     jq -e '.queries_scored > 0' ${RESULTS_DIR}/${runKey}/test-runs/${engine}/fusion-experiment/summary.json
                                                 """
@@ -1094,6 +1132,9 @@ print(json.dumps(s))
 
         // ── 6. Build Summary ───────────────────────────────────────────────────
         stage('Build Summary') {
+            when {
+                expression { !params.RECOVER_NDCG_JOB_ID?.trim() }
+            }
             steps {
                 script {
                     def engines  = getEngines()
@@ -1154,6 +1195,7 @@ EOF
     post {
         always {
             script {
+                if (!params.RECOVER_NDCG_JOB_ID?.trim()) {
                 def engines = getEngines()
                 def apiNs   = getApiNamespace()
                 def apiUrl  = getApiUrl()
@@ -1262,10 +1304,14 @@ EOF
                         cat ${RESULTS_DIR}/BUILD_SUMMARY.txt
                     fi
                 """
+                } else if (fileExists('ndcg-recovery-worker-started')) {
+                    // Recovery starts only the worker; never change OpenSearch or API replicas.
+                    sh "kubectl scale statefulset opensearch-benchmark-worker-jvector --replicas=0 -n ${getApiNamespace()} || true"
+                }
             }
         }
 
-        success { echo "Benchmark pipeline completed successfully." }
+        success { echo params.RECOVER_NDCG_JOB_ID?.trim() ? 'NDCG evidence collection completed.' : 'Benchmark pipeline completed successfully.' }
         failure { echo "Benchmark pipeline failed. Check logs for details." }
 
         cleanup {
