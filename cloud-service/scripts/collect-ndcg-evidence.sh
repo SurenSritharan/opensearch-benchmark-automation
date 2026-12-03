@@ -39,8 +39,16 @@ from pathlib import Path
 
 job_id = sys.argv[1]
 root = Path('/results') / job_id / 'jvector'
-query_file = Path('/datasets/opensearch-benchmark/gt/cohere-msmarco-v21-500k-gt.json')
+# The dataset's queries_file is relative ("gt/..."), and OSB runs with cwd=/datasets,
+# so the file normally lives in /datasets/gt. The older path is checked as a fallback.
+query_candidates = [
+    Path('/datasets/gt/cohere-msmarco-v21-500k-gt.json'),
+    Path('/datasets/opensearch-benchmark/gt/cohere-msmarco-v21-500k-gt.json'),
+]
+query_file = next((p for p in query_candidates if p.is_file()), query_candidates[0])
 report = {'job_id': job_id, 'result_directory_exists': root.is_dir(),
+          'query_file_checked': [str(p) for p in query_candidates],
+          'query_file_used': str(query_file) if query_file.is_file() else None,
           'query_file_exists': query_file.is_file(), 'scenarios': {}}
 if query_file.is_file():
     try:
