@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cloud-native benchmark runner - executes opensearch-benchmark directly"""
 import contextlib
+import importlib.util
 import json
 import logging
 import os
@@ -39,6 +40,30 @@ def _sweep_status(returncode: int, cancel_event: Optional[threading.Event]) -> s
     if cancel_event is not None and cancel_event.is_set():
         return 'cancelled'
     return 'completed' if returncode == 0 else 'failed'
+
+
+def _merge_ndcg_parts(workload_path: str, results_dir: Path) -> Optional[str]:
+    """Combine the per-process NDCG part files into ndcg-summary.json.
+
+    OSB runs search clients in multiprocessing children that end through os._exit(),
+    so the workload cannot flush at exit; it appends scores to part files as it goes.
+    The OSB process has finished by the time this runs, so every part file is complete.
+    The merge logic lives in the workload (parquet/relevance.py, stdlib only) and is
+    loaded from there so the two cannot drift apart.
+
+    Returns an error string, or None when there was nothing to do or the merge worked.
+    """
+    if not list(results_dir.glob('ndcg-summary.p*.jsonl')):
+        return None
+    module_path = Path(workload_path) / 'relevance.py'
+    try:
+        spec = importlib.util.spec_from_file_location('workload_relevance', module_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.merge_parts(str(results_dir / 'ndcg-summary.json'))
+    except Exception as exc:  # a bad merge must fail the sweep, not the whole worker
+        return f'Could not merge NDCG part files: {type(exc).__name__}: {exc}'
+    return None
 
 
 def _validate_openrag_500k_search_artifacts(results_dir: Path) -> Optional[str]:
@@ -1289,7 +1314,8 @@ class BenchmarkRunner:
                 if (sweep_status == 'completed'
                         and ctx.pipeline_name == 'openrag-hybrid-v2.1-500k'
                         and scenario in ('vector-search', 'bm25-search', 'openrag-hybrid-search')):
-                    validation_error = _validate_openrag_500k_search_artifacts(ctx.results_dir)
+                    validation_error = (_merge_ndcg_parts(ctx.workload_path, ctx.results_dir)
+                                        or _validate_openrag_500k_search_artifacts(ctx.results_dir))
                     if validation_error:
                         sweep_status = 'failed'
                         logger.error('500k search result validation failed: %s', validation_error)
