@@ -1,0 +1,76 @@
+{
+  "description": "Sequential \u2014 wiki-768 at 1M: create, ingest (8 ingest clients), force-merge, then search on an idle index with 8 search clients. Sweeps refresh_interval 1s-5s (one sweep per value, whole pipeline rerun).",
+  "engine": "__ENGINE__",
+  "params": {
+    "corpus_size": "1m"
+  },
+  "parameter_sweeps": [
+    {
+      "name": "refresh-1s",
+      "params": {
+        "refresh_interval": "1s"
+      }
+    },
+    {
+      "name": "refresh-2s",
+      "params": {
+        "refresh_interval": "2s"
+      }
+    },
+    {
+      "name": "refresh-3s",
+      "params": {
+        "refresh_interval": "3s"
+      }
+    },
+    {
+      "name": "refresh-4s",
+      "params": {
+        "refresh_interval": "4s"
+      }
+    },
+    {
+      "name": "refresh-5s",
+      "params": {
+        "refresh_interval": "5s"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "dataset": "cohere-wiki-en-768",
+      "scenario": "delete-index"
+    },
+    {
+      "dataset": "cohere-wiki-en-768",
+      "scenario": "create-index"
+    },
+    {
+      "dataset": "cohere-wiki-en-768",
+      "scenario": "bulk-ingest-data",
+      "params": {
+        "target_index_bulk_indexing_clients": 8
+      }
+    },
+    {
+      "dataset": "cohere-wiki-en-768",
+      "scenario": "refresh-index"
+    },
+    {
+      "dataset": "cohere-wiki-en-768",
+      "scenario": "force-merge"
+    },
+    {
+      "dataset": "cohere-wiki-en-768",
+      "scenario": "refresh-index"
+    },
+    {
+      "dataset": "cohere-wiki-en-768",
+      "scenario": "vector-search",
+      "params": {
+        "query_k": 100,
+        "search_clients": 8
+      }
+    }
+  ]
+}
