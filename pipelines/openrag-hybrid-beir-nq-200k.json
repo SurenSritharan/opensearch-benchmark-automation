@@ -1,0 +1,54 @@
+{
+  "description": "200k BEIR NQ JVector comparison (wiring check): the smallest corpus that still contains every judged passage. Ingest once, then measure vector, BM25 and OpenRAG-style hybrid search with NDCG@10 over all 3,452 judged queries, plus Recall@k. Native normalized hybrid is deferred pending plugin diagnosis.",
+  "engine": "__ENGINE__",
+  "params": {
+    "corpus_size": "200k"
+  },
+  "steps": [
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "delete-index"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "create-index"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "bulk-ingest-data"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "refresh-index"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "force-merge"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "refresh-index"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "vector-search",
+      "params": {
+        "query_k": 10
+      }
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "bm25-search",
+      "params": {
+        "query_k": 10
+      }
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "openrag-hybrid-search",
+      "params": {
+        "query_k": 10
+      }
+    }
+  ]
+}

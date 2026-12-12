@@ -25,6 +25,14 @@ from metrics_collector import MetricsCollector
 from node_stats_poller import diff_node_stats
 
 _CORE_ENGINES = {'jvector', 'faiss', 'lucene'}
+# Pipelines whose search steps must produce a complete NDCG summary. The runner merges the
+# per-process NDCG part files for these, injects the summary path, and fails a sweep whose
+# summary is missing. Jenkins keeps the same list in isNdcgPipeline().
+_NDCG_PIPELINES = frozenset({
+    'openrag-hybrid-v2.1-500k',
+    'openrag-hybrid-beir-nq-200k',
+    'openrag-hybrid-beir-nq-1m',
+})
 _TIMED_SEARCH_SCENARIOS = {'vector-search', 'bm25-search', 'hybrid-search', 'openrag-hybrid-search'}
 
 
@@ -66,8 +74,8 @@ def _merge_ndcg_parts(workload_path: str, results_dir: Path) -> Optional[str]:
     return None
 
 
-def _validate_openrag_500k_search_artifacts(results_dir: Path) -> Optional[str]:
-    """Require usable search and relevance results for the 500k comparison."""
+def _validate_ndcg_search_artifacts(results_dir: Path) -> Optional[str]:
+    """Require usable search and relevance results for an NDCG comparison pipeline."""
     try:
         report = json.loads((results_dir / 'test_run.json').read_text())
         metrics = report['results']['op_metrics']
@@ -363,7 +371,7 @@ class BenchmarkRunner:
             # This comparison's NDCG accumulator normally writes beside the GT
             # file in /datasets/gt, outside the per-scenario results Jenkins
             # copies. Keep each search's summary with its own result artifacts.
-            if (pipeline_name == 'openrag-hybrid-v2.1-500k'
+            if (pipeline_name in _NDCG_PIPELINES
                     and scenario in ('vector-search', 'bm25-search', 'openrag-hybrid-search')):
                 final_params['ndcg_summary_file'] = str(results_dir / 'ndcg-summary.json')
 
@@ -1312,13 +1320,13 @@ class BenchmarkRunner:
                 is_cancelled = sweep_status == 'cancelled'
                 validation_error = None
                 if (sweep_status == 'completed'
-                        and ctx.pipeline_name == 'openrag-hybrid-v2.1-500k'
+                        and ctx.pipeline_name in _NDCG_PIPELINES
                         and scenario in ('vector-search', 'bm25-search', 'openrag-hybrid-search')):
                     validation_error = (_merge_ndcg_parts(ctx.workload_path, ctx.results_dir)
-                                        or _validate_openrag_500k_search_artifacts(ctx.results_dir))
+                                        or _validate_ndcg_search_artifacts(ctx.results_dir))
                     if validation_error:
                         sweep_status = 'failed'
-                        logger.error('500k search result validation failed: %s', validation_error)
+                        logger.error('NDCG search result validation failed: %s', validation_error)
                 # Snapshot from this sweep's resolved RunContext, so telemetry
                 # uses the same index name and output directory as the OSB run.
                 if result.returncode == 0 and not is_cancelled:

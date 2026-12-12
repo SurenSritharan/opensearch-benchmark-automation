@@ -1037,7 +1037,7 @@ print(json.dumps(s))
                                                 jq '{job_id, status, scenarios_completed, scenarios_total}' \
                                                     ${RESULTS_DIR}/${runKey}/job-status-${engine}.json
 
-                                                if [ "${pipeline}" = 'openrag-hybrid-v2.1-500k' ] \
+                                                if [ "${isNdcgPipeline(pipeline)}" = 'true' ] \
                                                     && [ "${engine}" = 'jvector' ] \
                                                     && [ "\$(jq -r '.status' ${RESULTS_DIR}/${runKey}/job-status-${engine}.json)" = 'completed' ]; then
                                                     echo 'Collecting judged-query candidates and fusion scores...'
@@ -1066,7 +1066,7 @@ print(json.dumps(s))
                                             echo "Worker log: \$WORKER_LOG (\$(wc -l < \$WORKER_LOG) lines)"
                                             echo "\$FUSION_RC" > ${RESULTS_DIR}/${runKey}/fusion-experiment.exit
                                         """
-                                        if (pipeline == 'openrag-hybrid-v2.1-500k') {
+                                        if (isNdcgPipeline(pipeline)) {
                                             // Keep the small comparison artifacts available after
                                             // workspace cleanup, including a failed search run.
                                             archiveArtifacts artifacts: "${RESULTS_DIR}/${runKey}/test-runs/${engine}/*/test_run.json,${RESULTS_DIR}/${runKey}/test-runs/${engine}/*/ndcg-summary.json,${RESULTS_DIR}/${runKey}/test-runs/${engine}/*/index_snapshot.json,${RESULTS_DIR}/${runKey}/test-runs/${engine}/fusion-experiment/*.json,${RESULTS_DIR}/${runKey}/test-runs/${engine}/fusion-experiment/*.jsonl,${RESULTS_DIR}/${runKey}/job-status-${engine}.json,${RESULTS_DIR}/${runKey}/benchmark-run-${engine}-${versionLabel}-${runSize}.log", allowEmptyArchive: true
@@ -1078,8 +1078,8 @@ print(json.dumps(s))
                                                         exit 1
                                                     fi
                                                     for MODE in vector-search bm25-search openrag-hybrid-search; do
-                                                        SUMMARY=${RESULTS_DIR}/${runKey}/test-runs/${engine}/cohere-msmarco-v2.1-1024-500k-\$MODE-k10/ndcg-summary.json
-                                                        jq -e '.judged_queries > 0 and .queries_scored == .judged_queries' "\$SUMMARY" >/dev/null || {
+                                                        SUMMARY=\$(ls ${RESULTS_DIR}/${runKey}/test-runs/${engine}/*-\$MODE-k10/ndcg-summary.json 2>/dev/null | head -1)
+                                                        [ -n "\$SUMMARY" ] && jq -e '.judged_queries > 0 and .queries_scored == .judged_queries' "\$SUMMARY" >/dev/null || {
                                                             echo "Incomplete NDCG query coverage for \$MODE"
                                                             exit 1
                                                         }
@@ -1353,6 +1353,12 @@ def getApiUrl() {
     def overrideUrl = params.API_URL?.trim()
     if (overrideUrl) { return overrideUrl }
     return isProd() ? 'http://34.132.114.18' : 'http://136.116.139.175'
+}
+
+// Pipelines whose search steps must end with a complete NDCG summary. Keep this list in step
+// with _NDCG_PIPELINES in cloud-service/benchmark_runner.py.
+def isNdcgPipeline(String pipelineName) {
+    return pipelineName in ['openrag-hybrid-v2.1-500k', 'openrag-hybrid-beir-nq-200k', 'openrag-hybrid-beir-nq-1m']
 }
 
 def getPipeline() {
