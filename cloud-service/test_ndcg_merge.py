@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from benchmark_runner import _merge_ndcg_parts, _validate_openrag_500k_search_artifacts
+from benchmark_runner import _merge_ndcg_parts, _validate_ndcg_search_artifacts
 
 # A stand-in workload directory holding a relevance.py with the same contract the real
 # one has: merge_parts(summary_path) reads <summary>.p*.jsonl and writes the summary.
@@ -64,16 +64,16 @@ class TestNdcgMerge(unittest.TestCase):
         self._write_part()
         # before the merge, validation fails exactly as it did in build #296
         self.assertIn('Missing or invalid search/NDCG artifact',
-                      _validate_openrag_500k_search_artifacts(self.results))
+                      _validate_ndcg_search_artifacts(self.results))
         self.assertIsNone(_merge_ndcg_parts(str(self.workload), self.results))
-        self.assertIsNone(_validate_openrag_500k_search_artifacts(self.results))
+        self.assertIsNone(_validate_ndcg_search_artifacts(self.results))
 
     def test_no_part_files_is_a_no_op_and_still_fails_validation(self):
         self._write_test_run()
         self.assertIsNone(_merge_ndcg_parts(str(self.workload), self.results))
         self.assertFalse((self.results / 'ndcg-summary.json').exists())
         self.assertIn('Missing or invalid search/NDCG artifact',
-                      _validate_openrag_500k_search_artifacts(self.results))
+                      _validate_ndcg_search_artifacts(self.results))
 
     def test_missing_relevance_module_fails_the_sweep_with_a_clear_reason(self):
         self._write_part()
