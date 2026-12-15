@@ -1358,7 +1358,7 @@ def getApiUrl() {
 // Pipelines whose search steps must end with a complete NDCG summary. Keep this list in step
 // with _NDCG_PIPELINES in cloud-service/benchmark_runner.py.
 def isNdcgPipeline(String pipelineName) {
-    return pipelineName in ['openrag-hybrid-v2.1-500k', 'openrag-hybrid-beir-nq-200k', 'openrag-hybrid-beir-nq-1m']
+    return pipelineName in ['openrag-hybrid-v2.1-500k', 'openrag-hybrid-beir-nq-200k', 'openrag-hybrid-beir-nq-1m', 'openrag-hybrid-beir-trec-covid']
 }
 
 def getPipeline() {
