@@ -32,6 +32,7 @@ _NDCG_PIPELINES = frozenset({
     'openrag-hybrid-v2.1-500k',
     'openrag-hybrid-beir-nq-200k',
     'openrag-hybrid-beir-nq-1m',
+    'openrag-hybrid-beir-trec-covid',
 })
 _TIMED_SEARCH_SCENARIOS = {'vector-search', 'bm25-search', 'hybrid-search', 'openrag-hybrid-search'}
 

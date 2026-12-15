@@ -15,7 +15,11 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 
-def ndcg_at_10(passage_ids, qrels, separator="#"):
+# Same two gains as parquet/relevance.py in the workloads repo; "linear" is trec_eval/BEIR.
+_GAINS = {"exponential": lambda g: 2 ** g - 1, "linear": lambda g: g}
+
+
+def ndcg_at_10(passage_ids, qrels, separator="#", gain="exponential"):
     seen = set()
     ranked = []
     for passage_id in passage_ids:
@@ -26,10 +30,11 @@ def ndcg_at_10(passage_ids, qrels, separator="#"):
         if len(ranked) == 10:
             break
     gains = [max(0, int(qrels.get(doc_id, 0))) for doc_id in ranked]
-    dcg = sum((2 ** grade - 1) / math.log2(rank + 2)
+    gain_of = _GAINS[gain]
+    dcg = sum(gain_of(grade) / math.log2(rank + 2)
               for rank, grade in enumerate(gains))
     ideal = sorted((int(v) for v in qrels.values() if int(v) > 0), reverse=True)[:10]
-    idcg = sum((2 ** grade - 1) / math.log2(rank + 2)
+    idcg = sum(gain_of(grade) / math.log2(rank + 2)
                for rank, grade in enumerate(ideal))
     return dcg / idcg if idcg else 0.0
 
@@ -135,6 +140,7 @@ def run(job_dir, client, output_dir, max_seconds=1200):
     index = params["target_index_name"]
     ef_search = int(params.get("ef_search", 128))
     separator = params.get("qrel_id_separator", "#")
+    gain = params.get("ndcg_gain", "exponential")
     output_dir.mkdir(parents=True, exist_ok=True)
     sums = {f"{name}_depth{depth}": {} for depth in (50, 100)
             for name, _, _, _ in VARIANTS}
@@ -172,12 +178,12 @@ def run(job_dir, client, output_dir, max_seconds=1200):
                     ranked = fuse(vector_hits, lexical_hits, method,
                                   lexical_weight, rank_constant, depth)
                     sums[f"{name}_depth{depth}"][query["query_id"]] = ndcg_at_10(
-                        ranked, query["qrels"], separator)
+                        ranked, query["qrels"], separator, gain)
             if number % 25 == 0 or number == len(judged):
                 print(f"Fusion candidates: {number}/{len(judged)} judged queries", flush=True)
     summary = {
         "index": index, "engine": "jvector", "queries_scored": len(judged),
-        "candidate_depths": [50, 100], "ef_search": ef_search,
+        "candidate_depths": [50, 100], "ndcg_gain": gain, "ef_search": ef_search,
         "collection_seconds": round(time.monotonic() - started, 3),
         "latency_note": "Sequential candidate collection; not a concurrent end-to-end latency benchmark",
         "geometric_missing_leg": "zero",
