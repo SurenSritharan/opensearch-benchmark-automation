@@ -950,7 +950,9 @@ datasets:
     # corpus_size maps to num_vectors, and the reader stops after that many rows. 200k is
     # the smallest size that still holds every judged passage (all are below doc117681);
     # below that, NDCG is capped by judgments missing from the index.
-    supported_corpus_sizes: ["200k", "1m"]
+    # "3m" is a cap above the dataset's 2,681,468 passages (three files), so it loads all of
+    # them; only the name says 3m. The reader walks the files in order and stops at the end.
+    supported_corpus_sizes: ["200k", "1m", "3m"]
     supported_k_values: [10, 100]
 
     # Queries and judgments are two small files, downloaded once per worker and read

@@ -198,7 +198,7 @@ def run(job_dir, client, output_dir, max_seconds=1200):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--job-dir", type=Path, required=True)
-    parser.add_argument("--max-seconds", type=int, default=1200)
+    parser.add_argument("--max-seconds", type=int, default=3600)
     args = parser.parse_args()
     namespace = os.environ["OS_NAMESPACE"]
     base_url = f"https://opensearch-cluster.{namespace}.svc.cluster.local:9200"

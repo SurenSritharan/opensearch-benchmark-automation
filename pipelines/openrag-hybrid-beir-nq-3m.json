@@ -1,0 +1,54 @@
+{
+  "description": "Full BEIR NQ JVector comparison: all 2,681,468 passages (three corpus files; corpus_size 3m is a cap above that). Every judged passage is included. Ingest once, then measure vector, BM25 and OpenRAG-style hybrid search with NDCG@10 over all 3,452 judged queries, plus Recall@k. Native normalized hybrid is deferred pending plugin diagnosis.",
+  "engine": "__ENGINE__",
+  "params": {
+    "corpus_size": "3m"
+  },
+  "steps": [
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "delete-index"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "create-index"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "bulk-ingest-data"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "refresh-index"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "force-merge"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "refresh-index"
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "vector-search",
+      "params": {
+        "query_k": 10
+      }
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "bm25-search",
+      "params": {
+        "query_k": 10
+      }
+    },
+    {
+      "dataset": "beir-nq-1024",
+      "scenario": "openrag-hybrid-search",
+      "params": {
+        "query_k": 10
+      }
+    }
+  ]
+}
