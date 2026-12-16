@@ -1042,7 +1042,7 @@ print(json.dumps(s))
                                                     && [ "\$(jq -r '.status' ${RESULTS_DIR}/${runKey}/job-status-${engine}.json)" = 'completed' ]; then
                                                     echo 'Collecting judged-query candidates and fusion scores...'
                                                     FUSION_RC=0
-                                                    timeout 1300s kubectl exec -n ${apiNs} opensearch-benchmark-worker-${engine}-0 -c worker -- \
+                                                    timeout 3700s kubectl exec -n ${apiNs} opensearch-benchmark-worker-${engine}-0 -c worker -- \
                                                         python3 /workspace/cloud-service/scripts/hybrid_fusion_experiment.py \
                                                         --job-dir /results/\$JOB_ID/${engine} || FUSION_RC=\$?
                                                 fi
@@ -1358,7 +1358,7 @@ def getApiUrl() {
 // Pipelines whose search steps must end with a complete NDCG summary. Keep this list in step
 // with _NDCG_PIPELINES in cloud-service/benchmark_runner.py.
 def isNdcgPipeline(String pipelineName) {
-    return pipelineName in ['openrag-hybrid-v2.1-500k', 'openrag-hybrid-beir-nq-200k', 'openrag-hybrid-beir-nq-1m', 'openrag-hybrid-beir-trec-covid']
+    return pipelineName in ['openrag-hybrid-v2.1-500k', 'openrag-hybrid-beir-nq-200k', 'openrag-hybrid-beir-nq-1m', 'openrag-hybrid-beir-nq-3m', 'openrag-hybrid-beir-trec-covid']
 }
 
 def getPipeline() {
